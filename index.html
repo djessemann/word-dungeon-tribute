@@ -81,7 +81,7 @@ svg{display:block;overflow:visible}
 #say{flex:1;text-align:center;font-size:18px;line-height:1.1}
 #say.w{font-size:30px;color:var(--mute);white-space:nowrap;overflow:hidden}#say.ok{color:var(--ink)}
 #say.no{animation:ow .22s}
-#kb{padding:0 clamp(8px,6vw - 10px,18px);display:grid;gap:6px;flex:none}
+#kb{padding:0 clamp(10px,10vw - 20px,24px);display:grid;gap:6px;flex:none}
 #kb div{display:flex;justify-content:center;gap:5px}
 #kb button{flex:0 1 calc(10% - 5px);height:clamp(38px,6.2vh,48px);background:var(--key0) 0 0/100% 100%;font-size:25px;line-height:1;padding-bottom:3px;display:flex;align-items:center;justify-content:center;touch-action:none}
 #kb [data-k=q]{font-size:20px}
@@ -162,6 +162,9 @@ svg{display:block;overflow:visible}
   #sheet dl{gap:2px 14px;margin-bottom:8px}#sheet .btn{height:50px}
 }
 @media (max-width:389px),(max-height:300px){#game .top{padding:0 10px}#all{margin-left:8px}#keys.many span{font-size:23px}#keys.many svg{width:24px}}
+/* tall phones have height to spare: looser keyboard */
+@media (min-height:640px) and (max-width:699px){#kb{gap:8px}#kb button{font-size:23px}#kb button::after{inset:-4px -2.5px}#kb [data-k=q]{font-size:19px}#kb div .big{font-size:18px}}
+@media (min-height:740px) and (max-width:699px){#kb{gap:12px;padding-top:4px;padding-bottom:10px}#kb div{gap:6px}#kb button{flex-basis:calc(10% - 6px);height:50px}#kb button::after{inset:-6px -3px}#line{height:56px}}
 /* upright tablet: use the whole screen, everything bigger */
 @media (orientation:portrait) and (min-width:700px) and (min-height:800px){
   #app{max-width:none}
