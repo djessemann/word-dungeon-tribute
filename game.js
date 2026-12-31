@@ -126,7 +126,7 @@ function drawMap() {
 
 // ---- camera ----
 const size = () => { const e = $("map"); return [e.clientWidth || 1, e.clientHeight || 1]; };
-function fitBox(squares, pad, most = innerWidth >= 700 && innerHeight >= 800 ? 92 : 54) {   // tablets get bigger squares
+function fitBox(squares, pad, most = Math.min(innerWidth, innerHeight) >= 600 ? 92 : 54) {   // tablets get bigger squares
   const p = squares.map(rc), r0 = Math.min(...p.map(q => q[0])) - pad, r1 = Math.max(...p.map(q => q[0])) + 1 + pad, c0 = Math.min(...p.map(q => q[1])) - pad, c1 = Math.max(...p.map(q => q[1])) + 1 + pad;
   const [w, h] = size(), k = Math.min(w / (c1 - c0), h / (r1 - r0), most);
   return { k, x: (c0 + c1) / 2, y: (r0 + r1) / 2 };           // k = pixels per square, x y = centre in squares
