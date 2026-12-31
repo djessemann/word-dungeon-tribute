@@ -1,0 +1,351 @@
+{
+const $ = s => document.getElementById(s);
+const S = 40;                                   // size of one square in map units
+
+// ---- drawings live in art.js. each becomes a symbol so it can be reused cheaply ----
+document.body.insertAdjacentHTML("afterbegin", `<svg width="0" height="0" style="position:absolute" aria-hidden="true">${Object.entries(ART).map(([n, [paper, ink]]) => { const v = n.startsWith("boss") ? 224 : 108; return `<symbol id="i-${n}" viewBox="0 0 ${v} ${v}"><path d="${paper}" fill="#fff"/><path d="${ink}" fill="currentColor" fill-rule="evenodd"/></symbol>`; }).join("")}</svg>`);
+const pic = (n, px) => `<svg class="gl" width="${px}" height="${px}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const put1 = (n, x, y, w, c = "") => `<use href="#i-${n}" x="${n1(x)}" y="${n1(y)}" width="${w}" height="${w}" ${c}/>`;
+const caps = t => t.toUpperCase();
+
+// ---- state ----
+let words = null, hist = [], typed = "", sel = null, dir = 0, fight = null, shown = null, view = null, whole = false, scr = "home", from = "home", note = "", fresh = [], busy = 0;
+const g = () => hist.at(-1);
+const KEY = "word-dungeon";
+const pack = () => ({ v: 1, hist, typed, sel, dir, fight, scr });
+const save = () => { try { hist.length && scr !== "over" ? localStorage.setItem(KEY, JSON.stringify(pack())) : localStorage.removeItem(KEY); } catch {} };
+const load = d => { if (d?.v !== 1 || !d.hist?.length) return; ({ hist, typed, sel, dir, fight } = d); shown = fight ? fight.mon : g().mon; };
+
+// lay the typed letters from the chosen square. letters already on the map are used or stepped over
+function lay(start = sel, d = dir, text = typed) {
+  let [r, c] = rc(start); const placed = [], step = () => { r += d; c += 1 - d; };
+  const ok = () => inside(r, c) && isSquare(id(r, c)), have = () => ok() && letterAt(g(), id(r, c));
+  let n = 0;
+  for (const ch of text) {
+    while (have() && have() !== ch) step();
+    if (!ok() || (!have() && !canWrite(id(r, c)))) break;
+    if (!have()) placed.push([id(r, c), ch]);
+    n++; step();
+  }
+  return { placed, n, next: ok() && (have() || canWrite(id(r, c))) ? id(r, c) : null };
+}
+const reach = (i, d) => { let [r, c] = rc(i), n = 0; const go = s => { let a = r, b = c; while (inside(a += s * d, b += s * (1 - d)) && isSquare(id(a, b)) && n < 20) n++; }; go(1); go(-1); return n; };
+const live = i => { const rm = roomOf(i), s = g(); return rm > 8 ? s.star.includes(rm) : rm === s.room; };
+
+const WHY = {
+  none: "tap a square, then type", short: "too short", touch: "it has to touch your path", used: "you already used that word",
+  sealed: "that room is sealed", key: "you need that letter as a key", t: "no other t in this room", swords: "get both swords first" };
+const TIP = { k: "key: write a letter to take it", d: "door: needs a matching key", "*": "star door: opens a side room", g: "gem: needs a new letter", s: "sword: write on it", c: "chest: use its letter in a word" };
+
+// ---- map drawing ----
+// everything that never changes is inked once per room: floor, hairline grid, walls, crosshatched rock
+const ROOM = {};
+{
+  const sq = (r, c) => inside(r, c) && isSquare(id(r, c)), isDoor = (r, c) => !!doorAt(id(r, c));
+  for (let i = 0; i < H * W; i++) if (isSquare(i)) (ROOM[roomOf(i)] ??= { squares: [] }).squares.push(i);
+  for (const [k, room] of Object.entries(ROOM)) {
+    const seed = +k * 1000, r = rng(seed + 5), has = new Set(room.squares), edge = { h: {}, v: {} }, thin = { h: {}, v: {} };
+    let floor = "", shade = "", hatch = "", specks = ""; const strokes = [];
+    const mark = (o, a, b) => (o[a] ??= []).push(b);
+    // a woven bundle of short strokes on the rock side of an edge
+    const bundle = (x, y, nx, ny, flip) => {
+      const a = Math.atan2(ny, nx) + (flip ? .75 : -.75), px = -Math.sin(a), py = Math.cos(a), n = 5;
+      for (let j = 0; j < n; j++) {
+        const o = (j - (n - 1) / 2) * 3.500 + (r() - .5) * .7, s = 1.500 + r(), l = 11 + r() * 5, x0 = x + px * o + Math.cos(a) * s, y0 = y + py * o + Math.sin(a) * s, x1 = x0 + Math.cos(a) * l, y1 = y0 + Math.sin(a) * l;
+        if (sq(Math.floor(y1 / S), Math.floor(x1 / S)) || sq(Math.floor((y0 + y1) / 2 / S), Math.floor((x0 + x1) / 2 / S))) continue;
+        // stop short of any stroke already there, so bundles weave instead of crossing
+        let cut = 1; const dx = x1 - x0, dy = y1 - y0;
+        for (const [ax, ay, bx, by] of strokes) {
+          if (Math.abs(ax - x0) > 34 || Math.abs(ay - y0) > 34) continue;
+          const ex = bx - ax, ey = by - ay, det = dx * ey - dy * ex; if (Math.abs(det) < 1e-6) continue;
+          const u = ((ax - x0) * ey - (ay - y0) * ex) / det, v = ((ax - x0) * dy - (ay - y0) * dx) / det;
+          if (u > -.12 && u < cut && v > -.12 && v < 1.120) cut = u - 1.300 / l;
+        }
+        if (cut * l < 3) continue;
+        const s0 = [x0, y0, x0 + dx * cut, y0 + dy * cut]; strokes.push(s0);
+        hatch += `M${n1(s0[0])} ${n1(s0[1])}L${n1(s0[2])} ${n1(s0[3])}`;
+      }
+    };
+    for (const i of room.squares) {
+      const [y, x] = rc(i), X = x * S, Y = y * S, door = isDoor(y, x);
+      if (!door) floor += `M${X} ${Y}h${S}v${S}h${-S}z`;
+      for (const [dy, dx] of NB) {
+        const out = !sq(y + dy, x + dx), ex = X + (dx > 0 ? S : 0), ey = Y + (dy > 0 ? S : 0);
+        if (out) {
+          if (!door) dy ? mark(edge.h, ey, x) : mark(edge.v, ex, y);
+          if (!door && dy < 0) shade += `M${X} ${Y}h${S}v5h${-S}z`; if (!door && dx < 0) shade += `M${X} ${Y}h5v${S}h-5z`;
+          for (let t = 0; t < 4; t++) bundle(dy ? X + 5 + t * 10 + (r() - .5) * 2 : ex, dy ? ey : Y + 5 + t * 10 + (r() - .5) * 2, dx, dy, t % 2);
+          if (r() < .4) { const u = r() * S, v = 17 + r() * 7, qx = dy ? X + u : ex + dx * v, qy = dy ? ey + dy * v : Y + u; if (!sq(Math.floor(qy / S), Math.floor(qx / S))) specks += `M${n1(qx)} ${n1(qy)}l${n1(1 + r() * 2)} ${n1(-1 - r())}l${n1(1 + r())} ${n1(1 + r() * 1.5)}l${n1(-1.500 - r())} ${n1(1 + r())}z`; }
+        } else if (!door && has.has(id(y + dy, x + dx)) && !isDoor(y + dy, x + dx) && (dy > 0 || dx > 0)) dy ? mark(thin.h, ey, x) : mark(thin.v, ex, y);
+      }
+    }
+    // join neighbouring edges into one long pen stroke
+    const runs = (o, fn) => { for (const [a, l] of Object.entries(o)) { l.sort((p, q) => p - q); let s0 = l[0], p = l[0]; for (const q of [...l.slice(1), 1e9]) { if (q > p + 1) { fn(+a, s0 * S, (p + 1) * S); s0 = q; } p = q; } } };
+    let wall = "", grid = "", n = 0;
+    runs(edge.h, (y, a, b) => wall += inkLine(a - 1.800, y, b + 1.800, y, 3.900, seed + ++n, 1.100)); runs(edge.v, (x, a, b) => wall += inkLine(x, a - 1.800, x, b + 1.800, 3.900, seed + ++n, 1.100));
+    const hair = (x0, y0, x1, y1) => { const l = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / l, uy = (y1 - y0) / l; let t = 2 + r() * 3; while (t < l - 5) { const e = Math.min(l - 2, t + 22 + r() * 60), m = (t + e) / 2, w = (r() - .5) * 2.200; grid += `M${n1(x0 + ux * t)} ${n1(y0 + uy * t)}Q${n1(x0 + ux * m - uy * w)} ${n1(y0 + uy * m + ux * w)} ${n1(x0 + ux * e)} ${n1(y0 + uy * e)}`; t = e + 2 + r() * 4; } };
+    runs(thin.h, (y, a, b) => hair(a, y, b, y)); runs(thin.v, (x, a, b) => hair(x, a, x, b));
+    Object.assign(room, { floor, shade, hatch, specks, wall, grid });
+  }
+}
+const baseMarkup = (live, plain) => Object.entries(ROOM).map(([k, m]) => { const on = live(m.squares[0]); return `<g class="${on ? "on" : "off"}">${on ? `<path d="${m.floor}" fill="#fff"/><path d="${m.shade}" fill="#111" opacity=".16"/>` : ""}${plain ? "" : `<path d="${m.hatch}" fill="none" stroke="currentColor" stroke-width="1.400" stroke-linecap="round"/><path d="${m.specks}" fill="none" stroke="currentColor" stroke-width="1"/>`}<path d="${m.grid}" fill="none" stroke="currentColor" stroke-width=".9" stroke-linecap="round" opacity="${on ? .55 : .8}"/><path d="${m.wall}" fill="currentColor"/></g>`; }).join("");
+// letters and things standing on the map
+function topMarkup(s, live, put = {}) {
+  let t = "";
+  for (let i = 0; i < H * W; i++) {
+    if (!isSquare(i)) continue;
+    const [r, c] = rc(i), x = c * S, y = r * S, k = tile(i), on = live(i) || (k === "*" && s.room >= 4), got = s.path[i], ch = got || put[i], pr = s.printed[i], chest = "JEWLD".includes(k);
+    if (k === "M" || k === "b" || k === "B") continue;
+    const red = got && s.scored[i], pend = !got && put[i], cls = `class="${on ? "on" : "off"}"`, late = fresh.indexOf(i);
+    const word = (l, size, dy, fill) => `<text x="${x + S / 2}" y="${y + dy}" font-size="${l === "q" ? size * .8 : size}" text-anchor="middle" fill="${fill}">${caps(l)}</text>`;
+    if (!ch) {
+      if (chest) t += `<g ${cls}>${put1("chest", x - 1.500, y - 2, 43)}${word(pr, 21, 34.500, "currentColor")}</g>`;
+      else if (k === "d" || k === "*") t += `<g ${cls}>${put1(k === "d" ? "door" : "star", x - 3, y - 3.500, 46)}</g>`;
+      else if (k !== ".") t += `<g ${cls}>${put1({ k: "key", g: "gem", s: "sword" }[k], x + (k === "k" ? 7 : 3.500), y + (k === "k" ? 7 : 3.500), k === "k" ? 26 : 33)}</g>`;
+      continue;
+    }
+    t += `<g class="${late >= 0 ? "pop" : ""}" ${late >= 0 ? `style="animation-delay:${late * 45}ms"` : ""}>` + (pend || red ? `<path d="${inkBlock(x + 1.500, y + 1.500, S - 3, S - 3, i + 3, 1.100)}" fill="${pend ? "var(--ink)" : "var(--red)"}"/><path d="${flecks(x + 2, y + 2, S - 4, S - 4, 7, i + 9)}" fill="#fff"/>` : "") + word(ch, 31, 30.500, pend || red ? "#fff" : "var(--ink)") + `</g>`;
+  }
+  const z = .580, bx = 19 * S + 20 - 62 * z, by = 30 * S + 20 - 42 * z;
+  return t + `<g class="${live(id(30, 17)) || s.won ? "on" : "off"}">${put1(s.won ? "bossx" : "boss", bx, by, n1(224 * z))}</g><text x="${19 * S + 20}" y="${30 * S + 28.500}" font-size="25" text-anchor="middle" fill="${s.won ? "var(--red)" : "#fff"}">T</text>`;
+}
+let baseKey = "";
+function drawMap() {
+  const s = g(), l = sel == null ? null : lay(), put = l ? Object.fromEntries(l.placed) : {}, k = s.room + ":" + s.star;
+  if (k !== baseKey) { baseKey = k; $("base").innerHTML = baseMarkup(live); }
+  let m = topMarkup(s, live, put);
+  if (l && !fight) {
+    const i = l.next ?? (typed ? null : sel);
+    if (i != null) {
+      const [r, c] = rc(i), x = c * S, y = r * S;
+      m += `<g class="cur" fill="var(--red)"><path d="${inkFrame(x + 2, y + 2, S - 4, S - 4, 4, i + 500, 1.800)}"/><path d="${dir ? `M${x + 11} ${y + S + 4}l9 1 9-.6-8.400 9.600z` : `M${x + S + 4} ${y + 11}l1 9-.6 9 9.600-8.400z`}"/></g>`;
+    }
+  }
+  $("top").innerHTML = m; fresh = [];
+}
+
+// ---- camera ----
+const size = () => { const e = $("map"); return [e.clientWidth || 1, e.clientHeight || 1]; };
+function fitBox(squares, pad, most = 54) {
+  const p = squares.map(rc), r0 = Math.min(...p.map(q => q[0])) - pad, r1 = Math.max(...p.map(q => q[0])) + 1 + pad, c0 = Math.min(...p.map(q => q[1])) - pad, c1 = Math.max(...p.map(q => q[1])) + 1 + pad;
+  const [w, h] = size(), k = Math.min(w / (c1 - c0), h / (r1 - r0), most);
+  return { k, x: (c0 + c1) / 2, y: (r0 + r1) / 2 };           // k = pixels per square, x y = centre in squares
+}
+const allSquares = [...Array(H * W).keys()].filter(isSquare);
+function target() {
+  if (whole) return fitBox(allSquares, .4);
+  const s = g(), sq = allSquares.filter(i => roomOf(i) === s.room || (s.room === 4 && roomOf(i) === 9 && s.star.includes(9)) || (s.room === 8 && roomOf(i) === 10 && s.star.includes(10)));
+  return fitBox(sq, .75);
+}
+function setView(v) {
+  view = v; const [w, h] = size(), u = S / v.k;
+  $("svg").setAttribute("viewBox", `${v.x * S - w * u / 2} ${v.y * S - h * u / 2} ${w * u} ${h * u}`);
+}
+let flying = 0;
+function fly(to, ms = 420) {
+  cancelAnimationFrame(flying);
+  if (!view || matchMedia("(prefers-reduced-motion:reduce)").matches) return setView(to);
+  const a = view, t0 = performance.now();
+  (function step(t) {
+    const p = Math.min(1, Math.max(0, (t - t0) / ms)), e = 1 - (1 - p) ** 3;
+    setView({ k: a.k * (to.k / a.k) ** e, x: a.x + (to.x - a.x) * e, y: a.y + (to.y - a.y) * e });
+    if (p < 1) flying = requestAnimationFrame(step);
+  })(t0);
+}
+// keep the typing square on screen
+function follow() {
+  const i = lay().next; if (i == null || !view) return;
+  const [r, c] = rc(i), [w, h] = size(), hw = w / view.k / 2, hh = h / view.k / 2, v = { ...view };
+  if (c < v.x - hw + .3) v.x = c + hw - .5; if (c + 1 > v.x + hw - .3) v.x = c + 1.500 - hw;
+  if (r < v.y - hh + .3) v.y = r + hh - .5; if (r + 1 > v.y + hh - .3) v.y = r + 1.500 - hh;
+  if (v.x !== view.x || v.y !== view.y) fly(v, 200);
+}
+
+// ---- the rest of the game screen ----
+function drawMons(can = [], ow = -1) {
+  $("mons").innerHTML = MONSTERS.map(([n], m) => {
+    const k = shown[m], d = k === n.length;
+    return `<button data-m="${m}" class="${d ? "dead" : ""} ${can.includes(m) ? "can" : ""} ${ow === m ? "ow" : ""}" ${can.includes(m) ? "" : "tabindex=-1"} aria-label="${n}, ${k} of ${n.length} letters hit">${pic(d ? n + "x" : n, 62)}<span>${[...caps(n)].map((c, i) => `<b class="${i < k ? "x" : i === k ? "n" : ""}">${c}</b>`).join("")}</span></button>`;
+  }).join("");
+}
+function drawTop() {
+  const s = g();
+  $("keys").innerHTML = s.keys.map(k => `<span>${pic("key", 30)}${caps(k)}</span>`).join("");
+  $("keys").className = s.keys.length > 2 ? "many" : "";
+  const p = score({ ...s, mon: shown }); $("score").textContent = p || "";
+}
+function tryNow() { return sel == null || !typed ? { err: "none" } : lay().n < typed.length ? { err: "sealed" } : tryWord(g(), lay().placed, dir, words || new Set()); }
+function drawLine() {
+  const say = $("say"), t = sel == null ? null : tryNow();
+  let text = note, cls = note ? "no" : "";
+  if (!note && typed && sel != null) {
+    const p = lay().placed; text = p.length ? line(g(), p[0][0], dir, Object.fromEntries(p)).word : typed; cls = t.next ? "w ok" : "w";
+  } else if (!note && sel != null) { const k = tile(sel); text = g().path[sel] ? "" : k === "M" ? (g().swords < 2 ? WHY.swords : "boss: finish a word on its t") : TIP["JEWLD".includes(k) ? "c" : k] || ""; }
+  else if (!note) text = g().won ? "" : WHY.none;
+  say.className = cls; say.textContent = cls.startsWith("w") ? caps(text) : text;
+  $("enter").className = "big" + (t?.next ? " go" : "");
+  $("undo").disabled = hist.length < 2; $("turn").innerHTML = pic(dir ? "down" : "across", 30);
+}
+function draw() { drawMap(); drawLine(); save(); }
+function drawAll() {
+  if (fight && $("kb").offsetHeight) $("pick").style.height = $("kb").offsetHeight + $("line").offsetHeight + "px";   // no jump
+  $("game").classList.toggle("fight", !!fight);
+  $("all").textContent = whole ? "room" : "map";
+  drawTop(); drawMons(fight ? hittable(fight.mon, fight.left) : []);
+  if (fight) { let l = fight.left; $("left").innerHTML = [...fight.word].map(c => { const i = l.indexOf(c); if (i < 0) return `<i class="u">${caps(c)}</i>`; l = l.slice(0, i) + l.slice(i + 1); return `<i>${caps(c)}</i>`; }).join(""); }
+  draw();
+}
+
+// ---- playing ----
+function pick(i) {
+  if (fight || busy) return;
+  note = "";
+  if (i === sel) return turn();
+  sel = i; const a = reach(i, 0), b = reach(i, 1);
+  if (!typed && !a !== !b) dir = a ? 0 : 1;
+  draw();
+}
+function turn() { if (sel == null || fight) return; dir = 1 - dir; note = ""; draw(); follow(); }
+function type(ch) {
+  if (fight || busy) return;
+  note = "";
+  if (sel == null) { note = WHY.none; return drawLine(); }
+  typed += ch;
+  if (lay().n < typed.length) { typed = typed.slice(0, -1); note = "no room there"; }
+  draw(); follow();
+}
+function rub() { if (!typed || fight) return; typed = typed.slice(0, -1); note = ""; draw(); follow(); }
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function enter() {
+  if (fight || busy) return;
+  if (!words) { note = "loading the dictionary"; return drawLine(); }
+  const t = tryNow();
+  if (t.err) { note = t.err === "word" ? `“${t.word}” isn’t a word` : t.err === "used" ? `“${t.word}” is used up` : WHY[t.err]; $("say").className = ""; void $("say").offsetWidth; return drawLine(); }
+  busy = 1;
+  const n = t.next, moved = n.room !== g().room, star = n.star.length !== g().star.length, last = lay().placed.at(-1)[0];
+  fresh = lay().placed.map(p => p[0]);
+  const hits = onlyWay(n.mon, t.word); let mon = n.mon;
+  if (hits) { let left = t.word; for (const m of hits) [mon, left] = hit(mon, left, m); }
+  shown = n.mon; hist.push({ ...n, mon }); typed = ""; sel = null; note = "";
+  fight = hits ? null : { mon: n.mon, left: t.word, word: t.word };
+  drawAll();
+  if (moved || star) { whole = false; fly(target(), 700); drawAll(); }
+  if (hits) for (const m of hits) { await wait(170); if (!busy) return; shown = shown.map((v, k) => k === m ? v + 1 : v); drawMons([], m); drawTop(); }
+  busy = 0;
+  if (hits && g().won) return finish();
+  if (!fight && !n.won) { sel = last; draw(); }
+}
+function strike(m) {
+  if (!fight || !hittable(fight.mon, fight.left).includes(m)) return;
+  [fight.mon, fight.left] = hit(fight.mon, fight.left, m); shown = fight.mon;
+  if (!hittable(fight.mon, fight.left).length) return stop();
+  drawAll(); drawMons(hittable(fight.mon, fight.left), m);
+}
+function stop() {
+  if (!fight) return;
+  g().mon = fight.mon; shown = fight.mon; fight = null; drawAll();
+  if (g().won) finish();
+}
+function undo() {
+  if (hist.length < 2) return;
+  busy = 0; const rm = g().room; hist.pop(); fight = null; typed = ""; note = ""; sel = null; shown = g().mon; drawAll();
+  if (rm !== g().room) fly(target());
+}
+async function finish() { busy = 1; await wait(1100); busy = 0; over(); }
+
+// ---- screens ----
+function show(id) { scr = id; for (const e of document.querySelectorAll(".scr")) e.classList.toggle("on", e.id === id); $("sheet").classList.remove("on"); }
+function begin() { hist = [newGame()]; typed = ""; note = ""; sel = null; fight = null; whole = false; shown = g().mon; dir = 0; open(); }
+function open() { show("game"); busy = 0; shown = fight ? fight.mon : g().mon; drawAll(); setView(target()); }
+function home() {
+  show("home"); from = "home"; const saved = hist.length > 0;
+  $("art").innerHTML = pic("title", "100%"); $("go").textContent = saved ? "continue" : "play"; $("go").dataset.go = saved ? "resume" : "play"; $("fresh").style.visibility = saved ? "" : "hidden";
+}
+$("steps").innerHTML = [
+  [pic("across", 38), "tap a square and type a word. tap it again to turn. every word has to touch your path."],
+  [`<svg width="46" height="46" viewBox="0 0 46 46"><path d="${inkBlock(3, 3, 40, 40, 5, 1.100)}" fill="#111"/><path d="${flecks(4, 4, 38, 38, 8, 3)}" fill="#fff"/><text x="23" y="33" font-size="31" text-anchor="middle" fill="#fff">A</text></svg>`, "every line of letters has to be a real word. use each word once."],
+  [pic("key", 44), "write on a key to take that letter. it opens a door when you write the same letter there."],
+  [pic("star", 48), "you can’t go back to old rooms. star doors are the exception."],
+  [pic("chest", 48), "spell a word through a chest’s letter to loot it."],
+  [pic("gem", 46), "each gem needs a different letter. chests, doors and gems are 2 points each."],
+  [pic("dragon", 58), "each word also hits the monsters. cross off their names from left to right."],
+  [pic("sword", 46), "in the last room, write on both swords. then finish a word on the boss’s t."],
+].map(([a, t]) => `<li><span class="g">${a}</span><span>${t}</span></li>`).join("");
+function over() {
+  const s = g(); show("over");
+  $("rank").textContent = rank(s); $("bosses").textContent = s.won ? "the boss is dead." : "you left the dungeon.";
+  const n = Object.keys(s.gems).length;
+  $("tot").innerHTML = [["chests", s.chests * 2], ["gems", n * 2], ["doors", s.doors * 2], ["monsters", score(s) - 2 * (s.chests + n + s.doors)]].map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join("") + `<span class="s">score</span><b class="s">${score(s)}</b>`;
+  $("pic").innerHTML = `<svg viewBox="-4 -4 ${W * S + 8} ${H * S + 8}">${baseMarkup(() => false, true)}${topMarkup(s, () => false)}</svg>`;
+  hist = []; typed = ""; sel = null; save();
+}
+function menu() {
+  const s = g(), row = (a, t, v) => `${pic(a, 40)}<span>${t}</span><b>${v}</b>`;
+  $("sheet").innerHTML = `<dl>${row("chest", "chests", s.chests + "/8")}${row("gem", "gems", Object.keys(s.gems).length + "/10")}${row("door", "doors", s.doors + "/9")}${row("sword", "swords", s.swords + "/2")}</dl>` +
+    `<button class="btn" data-go="close">keep playing</button><button class="btn out" data-go="how">how to</button><button class="btn out" data-go="end">end game</button><button class="btn out" data-go="home">home</button>`;
+  $("sheet").classList.add("on");
+}
+const sure = go => { $("sheet").innerHTML = `<p style="font-size:40px;margin:0 0 16px">sure?</p><button class="btn" data-go="${go}">yes</button><button class="btn out" data-go="close">no</button>`; $("sheet").classList.add("on"); };
+document.addEventListener("click", e => {
+  const go = e.target.closest("[data-go]")?.dataset.go; if (!go) return;
+  if (go === "play") return hist.length > 1 ? sure("new") : begin();
+  if (go === "new") return begin();
+  if (go === "resume") return open();
+  if (go === "home") return home();
+  if (go === "close") return $("sheet").classList.remove("on");
+  if (go === "how") { from = scr; show("how"); $("how").querySelector(".btn").hidden = from === "game"; $("how").querySelector(".btn").style.display = from === "game" ? "none" : ""; return; }
+  if (go === "back") return from === "game" ? open() : home();
+  if (go === "end") return sure("endyes");
+  if (go === "endyes") return over();
+});
+
+// ---- controls ----
+$("undo").innerHTML = pic("undo", 30);
+$("kb").innerHTML = ["qwertyuiop", "asdfghjkl", "zxcvbnm"].map((r, i) => `<div>${i === 2 ? `<button class="big" id="enter">enter</button>` : ""}${[...r].map(c => `<button data-k="${c}">${caps(c)}</button>`).join("")}${i === 2 ? `<button class="big" id="rub" aria-label="delete">${pic("rub", 32)}</button>` : ""}</div>`).join("");
+$("kb").addEventListener("pointerdown", e => { const b = e.target.closest("button"); if (!b) return; e.preventDefault(); if (b.dataset.k) type(b.dataset.k); else if (b.id === "rub") rub(); });
+$("kb").addEventListener("click", e => { if (e.target.closest("#enter")) enter(); else if (!e.detail) { const b = e.target.closest("button"); b?.dataset.k ? type(b.dataset.k) : b?.id === "rub" && rub(); } });
+$("undo").onclick = undo; $("turn").onclick = turn; $("menu").onclick = menu; $("stop").onclick = stop;
+$("all").onclick = () => { whole = !whole; $("all").textContent = whole ? "room" : "map"; fly(target()); };
+$("mons").onclick = e => { const b = e.target.closest(".can"); if (b) strike(+b.dataset.m); };
+addEventListener("keydown", e => {
+  if (scr !== "game" || e.metaKey || e.ctrlKey || e.altKey || $("sheet").classList.contains("on")) return;
+  if (/^[a-z]$/i.test(e.key)) type(e.key.toLowerCase());
+  else if (e.key === "Backspace") rub(); else if (e.key === "Enter") { if (e.target.closest?.("button")) return; enter(); }
+  else if (e.key === " ") { e.preventDefault(); turn(); }
+  else if (e.key.startsWith("Arrow") && !fight) {
+    let [r, c] = rc(sel ?? id(3, 3)); const [a, b] = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+    if (inside(r + a, c + b) && isSquare(id(r + a, c + b))) { pick(id(r + a, c + b)); follow(); } e.preventDefault();
+  }
+});
+{ // drag to pan, pinch to zoom, tap to choose
+  const box = $("map"), pts = new Map(); let start = null, moved = 0;
+  const at = (x, y) => { const b = box.getBoundingClientRect(); return [view.x + (x - b.left - b.width / 2) / view.k, view.y + (y - b.top - b.height / 2) / view.k]; };
+  const mid = () => { const p = [...pts.values()], n = p.length; return { x: p.reduce((s, q) => s + q[0], 0) / n, y: p.reduce((s, q) => s + q[1], 0) / n, d: n > 1 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0 }; };
+  const grab = () => { const m = mid(); start = { m, v: view, w: at(m.x, m.y) }; };
+  box.addEventListener("pointerdown", e => { if (e.target.closest("button")) return; cancelAnimationFrame(flying); box.setPointerCapture(e.pointerId); if (!pts.size) moved = 0; pts.set(e.pointerId, [e.clientX, e.clientY]); grab(); });
+  box.addEventListener("pointermove", e => {
+    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
+    const m = mid(); moved = Math.max(moved, Math.hypot(m.x - start.m.x, m.y - start.m.y), pts.size > 1 ? 99 : 0); if (moved < 8) return;
+    const k = Math.min(80, Math.max(9, start.v.k * (start.m.d ? m.d / start.m.d : 1))), b = box.getBoundingClientRect();
+    setView({ k, x: Math.min(W, Math.max(0, start.w[0] - (m.x - b.left - b.width / 2) / k)), y: Math.min(H, Math.max(0, start.w[1] - (m.y - b.top - b.height / 2) / k)) });
+  });
+  const end = e => { if (!pts.delete(e.pointerId)) return; if (pts.size) return grab(); if (moved < 8 && e.type === "pointerup") {
+    const [x, y] = at(e.clientX, e.clientY), i = inside(Math.floor(y), Math.floor(x)) ? id(Math.floor(y), Math.floor(x)) : -1;
+    if (i >= 0 && isSquare(i) && !"bB".includes(tile(i))) { if (whole) { whole = false; $("all").textContent = "map"; fly({ k: target().k, x: x, y: y }); } pick(i); }
+  } };
+  box.addEventListener("pointerup", end); box.addEventListener("pointercancel", end);
+  box.addEventListener("wheel", e => { e.preventDefault(); const [x, y] = at(e.clientX, e.clientY), k = Math.min(80, Math.max(9, view.k * Math.exp(-e.deltaY / 400))); setView({ k, x: x - (x - view.x) * view.k / k, y: y - (y - view.y) * view.k / k }); }, { passive: false });
+}
+let wide = 0;
+new ResizeObserver(() => { if (scr === "game") { const w = $("map").clientWidth + "x" + $("map").clientHeight; if (w !== wide) { wide = w; setView(target()); } } }).observe($("app"));
+new ResizeObserver(() => { if (scr === "game" && view) setView(view); }).observe($("map"));
+
+// ---- start ----
+const list = document.createElement("script"); list.src = "words.js";
+list.onload = () => { words = readWords(window.WORD_LIST); window.WORD_LIST = ""; if (note.startsWith("loading")) note = ""; if (scr === "game") drawLine(); };
+list.onerror = () => { note = "the dictionary didn’t load. reload the page"; if (scr === "game") drawLine(); };
+document.head.append(list);
+const start = d => { let s = d?.v ? d : null; if (!s) try { s = JSON.parse(localStorage.getItem(KEY)); } catch {} load(s); s?.scr === "game" && hist.length ? open() : home(); };
+window.claude?.hot?.snapshot?.(pack);
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
+}
