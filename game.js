@@ -320,7 +320,7 @@ const howTo = () =>
       [example(["cabin", "H...U", "A...R", "S...S", "E...E"], [["boss", 2, 2]]), "play chase, then nurse. now you have both swords."],
       [example(["cabin", "h...u", "aC.Or", "s...s", "e...e"], [["bossx", 2, 2]]), "play c and o to make actor. the boss is dead."]) +
     `<p>killing the boss ends the game, so finish everything else first.</p>`) +
-  part("", "scoring", `<dl><span>8 chests</span><b>2 each</b><span>10 gems, all different letters</span><b>2 each</b><span>9 doors</span><b>2 each</b>${MONSTERS.map(([n, p]) => `<span>${n}</span><b>${p}</b>`).join("")}<span class="s">top score</span><b class="s">63</b></dl>`) +
+  part("", "scoring", `<dl><span>8 chests</span><b>2 each</b><span>10 gems, all different letters</span><b>2 each</b><span>9 doors</span><b>2 each</b>${MONSTERS.map(([n, p]) => `<span>${n}</span><b>${p}</b>`).join("")}<span class="s">top score</span><b class="s">63</b></dl><p class="gap">your score gives you a rank at the end.</p><dl>${RANKS.slice(0, 4).map((r, i) => `<span>${r}</span><b>${i * 20} to ${Math.min(63, i * 20 + 19)}</b>`).join("")}</dl>`) +
   part("", "good to know", `<p>the back arrow takes back your last word. use it as often as you like.</p><p>map shows the whole dungeon. you can also drag to move and pinch to zoom.</p><p>menu shows what you’ve found so far. your game saves by itself.</p>`);
 $("steps").innerHTML = howTo();
 function over() {
