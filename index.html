@@ -81,7 +81,7 @@ svg{display:block;overflow:visible}
 #say{flex:1;text-align:center;font-size:18px;line-height:1.1}
 #say.w{font-size:30px;color:var(--mute);white-space:nowrap;overflow:hidden}#say.ok{color:var(--ink)}
 #say.no{animation:ow .22s}
-#kb{padding:0 5px;display:grid;gap:6px;flex:none}
+#kb{padding:0 clamp(8px,6vw - 10px,18px);display:grid;gap:6px;flex:none}
 #kb div{display:flex;justify-content:center;gap:5px}
 #kb button{flex:0 1 calc(10% - 5px);height:clamp(38px,6.2vh,48px);background:var(--key0) 0 0/100% 100%;font-size:25px;line-height:1;padding-bottom:3px;display:flex;align-items:center;justify-content:center;touch-action:none}
 #kb [data-k=q]{font-size:20px}
@@ -206,6 +206,9 @@ svg{display:block;overflow:visible}
   #over .top{display:none}#rank{grid-area:1/2;align-self:end;font-size:62px;margin-bottom:8px}#bosses{grid-area:2/2;font-size:26px}#tot{grid-area:3/2;font-size:26px}#tot .s{font-size:42px;padding-top:14px;margin-top:10px}#pic{grid-area:1/1/6/2;padding:22px}#over .btn{grid-area:5/2}
   #sheet{padding:32px max(48px,calc(50% - 250px));gap:16px}#sheet dl{font-size:29px;gap:10px 24px;margin-bottom:26px}#sheet dl svg{width:54px;height:54px}#sheet p{font-size:60px!important}
 }
+/* home screen app: iphones blur whatever sits close under the status bar, so keep clear of it */
+body::before{content:'';position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--bg)}
+@media (display-mode:standalone) and (min-height:700px){body{padding-top:calc(env(safe-area-inset-top) + 16px)}}
 /* phones and tablets are upright only. ios won't let a page lock rotation, so ask */
 #upright{display:none;position:fixed;inset:0;z-index:9;flex-direction:column;align-items:center;justify-content:center;gap:4vh;background:var(--bg);font-size:clamp(24px,4vw,44px)}
 #upright svg{width:52vh;height:52vh}
