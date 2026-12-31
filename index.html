@@ -161,6 +161,26 @@ svg{display:block;overflow:visible}
   #sheet dl{gap:2px 14px;margin-bottom:8px}#sheet .btn{height:50px}
 }
 @media (max-width:389px),(max-height:300px){#game .top{padding:0 10px}#all{margin-left:8px}#keys.many span{font-size:23px}#keys.many svg{width:24px}}
+/* upright tablet: use the whole screen, everything bigger */
+@media (orientation:portrait) and (min-width:700px) and (min-height:800px){
+  #app{max-width:none}
+  .btn{height:72px;font-size:34px}.link{font-size:27px;min-height:52px}
+  #home h1{font-size:min(14vw,128px)}#home .pic{width:min(62vw,46vh);margin:32px 0 44px}#home .btn{width:320px}
+  #home .howto{left:36px;bottom:max(28px,env(safe-area-inset-bottom))}
+  #game{padding-bottom:max(20px,env(safe-area-inset-bottom))}
+  #game .top{height:76px;padding:0 32px}#all{margin-left:26px}
+  #score{font-size:52px}#keys{gap:20px}#keys span{font-size:36px}#keys svg{width:42px;height:42px}
+  #mons{padding:0 24px 12px;justify-content:space-around}#mons button{flex-basis:17%;font-size:min(3vw,27px);line-height:32px;padding:6px 0 8px}#mons button>svg{width:min(12.5vw,118px);height:min(12.5vw,118px)}
+  #line{height:80px;padding:0 24px;width:100%;max-width:860px;margin:0 auto}#sheet p{font-size:64px!important}#line button{width:64px;height:64px}#line button svg{width:44px;height:44px}#say{font-size:26px}#say.w{font-size:44px}
+  #kb{width:100%;max-width:860px;margin:0 auto;padding:0 20px;gap:10px}#kb div{gap:9px}
+  #kb button{flex-basis:calc(10% - 9px);height:clamp(60px,6.6vh,82px);font-size:38px;padding-bottom:5px}#kb button::after{inset:-5px -4.5px}
+  #kb [data-k=q]{font-size:32px}#kb div .big{flex-basis:calc(15% - 5px);font-size:28px}#rub svg{width:46px;height:46px}
+  #pick{gap:20px}#pick p{font-size:27px}#left{gap:9px}#left i{width:52px;height:66px;font-size:38px}#pick .btn{max-width:420px;height:68px;font-size:30px}
+  #how,#over{padding-left:max(48px,calc(50% - 380px));padding-right:max(48px,calc(50% - 380px));padding-bottom:max(36px,env(safe-area-inset-bottom))}
+  #how .top{height:88px}.how li{font-size:27px;gap:30px;padding:21px 0 18px}.how .g{width:92px}.how .g svg{transform:scale(1.5)}#how small{font-size:22px;padding-top:20px}
+  #over .top{height:36px}#rank{font-size:72px;margin-bottom:8px}#bosses{font-size:28px;margin-bottom:20px}#pic{padding:24px}#tot{font-size:28px;margin-top:22px}#tot .s{font-size:46px;padding-top:14px;margin-top:10px}#over .btn{margin-top:26px}
+  #sheet{padding:48px max(48px,calc(50% - 260px));gap:18px}#sheet dl{font-size:32px;gap:16px 24px;margin-bottom:36px}#sheet dl svg{width:62px;height:62px}
+}
 /* phone on its side: map on the left, everything else on the right */
 @media (orientation:landscape) and (max-height:500px){
   #app{max-width:none}

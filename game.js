@@ -126,7 +126,7 @@ function drawMap() {
 
 // ---- camera ----
 const size = () => { const e = $("map"); return [e.clientWidth || 1, e.clientHeight || 1]; };
-function fitBox(squares, pad, most = 54) {
+function fitBox(squares, pad, most = innerWidth >= 700 && innerHeight >= 800 ? 92 : 54) {   // tablets get bigger squares
   const p = squares.map(rc), r0 = Math.min(...p.map(q => q[0])) - pad, r1 = Math.max(...p.map(q => q[0])) + 1 + pad, c0 = Math.min(...p.map(q => q[1])) - pad, c1 = Math.max(...p.map(q => q[1])) + 1 + pad;
   const [w, h] = size(), k = Math.min(w / (c1 - c0), h / (r1 - r0), most);
   return { k, x: (c0 + c1) / 2, y: (r0 + r1) / 2 };           // k = pixels per square, x y = centre in squares
@@ -326,7 +326,7 @@ addEventListener("keydown", e => {
   box.addEventListener("pointermove", e => {
     if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
     const m = mid(); moved = Math.max(moved, Math.hypot(m.x - start.m.x, m.y - start.m.y), pts.size > 1 ? 99 : 0); if (moved < 8) return;
-    const k = Math.min(80, Math.max(9, start.v.k * (start.m.d ? m.d / start.m.d : 1))), b = box.getBoundingClientRect();
+    const k = Math.min(120, Math.max(9, start.v.k * (start.m.d ? m.d / start.m.d : 1))), b = box.getBoundingClientRect();
     setView({ k, x: Math.min(W, Math.max(0, start.w[0] - (m.x - b.left - b.width / 2) / k)), y: Math.min(H, Math.max(0, start.w[1] - (m.y - b.top - b.height / 2) / k)) });
   });
   const end = e => { if (!pts.delete(e.pointerId)) return; if (pts.size) return grab(); if (moved < 8 && e.type === "pointerup") {
@@ -334,7 +334,7 @@ addEventListener("keydown", e => {
     if (i >= 0 && isSquare(i) && !"bB".includes(tile(i))) { if (whole) { whole = false; $("all").textContent = "map"; fly({ k: target().k, x: x, y: y }); } pick(i); }
   } };
   box.addEventListener("pointerup", end); box.addEventListener("pointercancel", end);
-  box.addEventListener("wheel", e => { e.preventDefault(); const [x, y] = at(e.clientX, e.clientY), k = Math.min(80, Math.max(9, view.k * Math.exp(-e.deltaY / 400))); setView({ k, x: x - (x - view.x) * view.k / k, y: y - (y - view.y) * view.k / k }); }, { passive: false });
+  box.addEventListener("wheel", e => { e.preventDefault(); const [x, y] = at(e.clientX, e.clientY), k = Math.min(120, Math.max(9, view.k * Math.exp(-e.deltaY / 400))); setView({ k, x: x - (x - view.x) * view.k / k, y: y - (y - view.y) * view.k / k }); }, { passive: false });
 }
 let wide = 0;
 new ResizeObserver(() => { if (scr === "game") { const w = $("map").clientWidth + "x" + $("map").clientHeight; if (w !== wide) { wide = w; setView(target()); } } }).observe($("app"));
