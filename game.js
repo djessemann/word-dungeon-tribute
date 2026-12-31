@@ -261,16 +261,68 @@ function home() {
   show("home"); from = "home"; const saved = hist.length > 0;
   $("art").innerHTML = pic("title", "100%"); $("go").textContent = saved ? "continue" : "play"; $("go").dataset.go = saved ? "resume" : "play"; $("fresh").style.visibility = saved ? "" : "hidden";
 }
-$("steps").innerHTML = [
-  [pic("across", 38), "tap a square and type a word. tap it again to turn. every word has to touch your path."],
-  [`<svg width="46" height="46" viewBox="0 0 46 46"><path d="${inkBlock(3, 3, 40, 40, 5, 1.100)}" fill="#111"/><path d="${flecks(4, 4, 38, 38, 8, 3)}" fill="#fff"/><text x="23" y="33" font-size="31" text-anchor="middle" fill="#fff">A</text></svg>`, "every line of letters has to be a real word. use each word once."],
-  [pic("key", 44), "write on a key to take that letter. it opens a door when you write the same letter there."],
-  [pic("star", 48), "you can’t go back to old rooms. star doors are the exception."],
-  [pic("chest", 48), "spell a word through a chest’s letter to loot it."],
-  [pic("gem", 46), "each gem needs a different letter. chests, doors and gems are 2 points each."],
-  [pic("dragon", 58), "each word also hits the monsters. cross off their names from left to right."],
-  [pic("sword", 46), "in the last room, write on both swords. then finish a word on the boss’s t."],
-].map(([a, t]) => `<li><span class="g">${a}</span><span>${t}</span></li>`).join("");
+// ---- how to ----
+// a small worked example. rows: . floor  # rock  a letter already there  A letter just played.
+// things: [name, row, col, chest letter]. red: squares that just scored, "row,col"
+function example(rows, things = [], red = "") {
+  const h = rows.length, w = rows[0].length, open = (r, c) => r >= 0 && c >= 0 && r < h && c < w && rows[r][c] !== "#", scored = new Set(red.split(" "));
+  let floor = "", grid = "", wall = "", hatch = "", top = "", n = 0;
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+    if (!open(r, c)) continue;
+    const x = c * S, y = r * S, ch = rows[r][c], thing = things.find(t => t[1] === r && t[2] === c), fresh = /[A-Z]/.test(ch), hot = scored.has(r + "," + c);
+    floor += `M${x} ${y}h${S}v${S}h${-S}z`;
+    if (open(r + 1, c)) grid += `M${x + 3} ${y + S}h${S - 6}`; if (open(r, c + 1)) grid += `M${x + S} ${y + 3}v${S - 6}`;
+    for (const [dr, dc] of NB) {
+      if (open(r + dr, c + dc)) continue;
+      const ex = x + (dc > 0 ? S : 0), ey = y + (dr > 0 ? S : 0), s = r * 31 + c * 7 + ++n;
+      wall += dr ? inkLine(x - 2, ey, x + S + 2, ey, 4, s, 1.1) : inkLine(ex, y - 2, ex, y + S + 2, 4, s, 1.1);
+      for (let k = 0; k < 4; k++) { const o = 5 + k * 10; hatch += dr ? `M${x + o} ${ey + dr * 3}l${k % 2 ? 5 : 7} ${dr * (k % 2 ? 7 : 9)}` : `M${ex + dc * 3} ${y + o}l${dc * (k % 2 ? 7 : 9)} ${k % 2 ? 5 : 7}`; }
+    }
+    const text = (l, size, dy, fill) => `<text x="${x + S / 2}" y="${y + dy}" font-size="${size}" text-anchor="middle" fill="${fill}">${caps(l)}</text>`;
+    if (ch !== ".") top += (fresh || hot ? `<path d="${inkBlock(x + 1.5, y + 1.5, S - 3, S - 3, n + 3, 1.1)}" fill="${hot ? "var(--red)" : "var(--ink)"}"/>` : "") + text(ch, 31, 30.5, fresh || hot ? "#fff" : "var(--ink)");
+    else if (thing) top += thing[0] === "chest" ? put1("chest", x - 1.5, y - 2, 43) + text(thing[3], 21, 34.5, "currentColor") : thing[0] === "door" ? put1("door", x - 3, y - 3.5, 46) : thing[0] === "key" ? put1("key", x + 7, y + 7, 26) : thing[0].startsWith("boss") ? "" : put1(thing[0], x + 3.5, y + 3.5, 33);
+  }
+  const boss = things.find(t => t[0].startsWith("boss"));      // the boss covers more than one square, so it goes on last
+  if (boss) { const x = boss[2] * S + 20, y = boss[1] * S + 20; top += put1(boss[0], n1(x - 36), n1(y - 24.4), 130) + `<text x="${x}" y="${y + 8.5}" font-size="25" text-anchor="middle" fill="${boss[0] === "bossx" ? "var(--red)" : "#fff"}">T</text>`; }
+  return `<svg viewBox="-13 -13 ${w * S + 26} ${h * S + 26}" style="max-width:${w * S + 26}px" aria-hidden="true"><path d="${floor}" fill="#fff"/><path d="${hatch}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="${grid}" fill="none" stroke="currentColor" stroke-width=".9" opacity=".55"/><path d="${wall}" fill="currentColor"/>${top}</svg>`;
+}
+// the monster list with some letters crossed off
+const foes = hits => `<div class="foes" aria-hidden="true">${MONSTERS.map(([n, p], m) => `<span class="${hits[m] === n.length ? "dead" : ""}">${pic(hits[m] === n.length ? n + "x" : n, 34)}<em>${[...caps(n)].map((c, i) => `<b class="${i < hits[m] ? "x" : ""}">${c}</b>`).join("")}</em></span>`).join("")}</div>`;
+const steps = (...list) => `<div class="eg n${list.length}">${list.map(([art, t]) => `<figure>${art}<figcaption>${t}</figcaption></figure>`).join("")}</div>`;
+const part = (icon, title, body) => `<section><h3>${title}${icon ? pic(icon, 34) : ""}</h3>${body}</section>`;
+const howTo = () =>
+  `<h2>how to play</h2><p>spell a path of linked words from the entrance to the boss. pick up keys, open doors, take the treasure and kill monsters on the way.</p><p>in the examples, black squares are the letters you just played. red squares just scored.</p>` +
+  part("", "playing a word", `<p>tap a square, type a word, then press enter. to switch between across and down, tap the square again or tap the arrow.</p><p>doom is already on the map. your first word has to touch it. every word after that has to touch your path, side to side or up and down. corners don’t count.</p>` +
+    steps([example(["d..##", "o....", "o....", "m....", ".....", "....."]), "doom is there when you start."],
+      [example(["d..##", "o....", "o....", "mOAT.", ".....", "....."]), "play o, a and t to make moat."],
+      [example(["d..##", "o....", "o....", "moat.", "...R.", "...Y."]), "play r and y to make try."]) +
+    `<p>you can use letters already on the map. for moat, tap the m and type the whole word, or tap the next square and type oat.</p>`) +
+  part("", "what counts as a word", `<p>every line of two or more letters has to be a real word. that includes any side words you make.</p>` +
+    steps([example(["moat.", "....."]), "moat is on the map."], [example(["moat.", "..SO."]), "play so. it also makes as and to, so all three have to be words."]) +
+    `<p>use each word once. you can’t use a word and its plural either. you can add to a word, though: doom can become dooms.</p>`) +
+  part("key", "keys and doors", `<p>a locked door blocks the way out of each room. write any letter on a key to pick it up. then play a word that puts the same letter on the door.</p>` +
+    steps([example(["pit##.", "...#..", "......", "...#.."], [["key", 3, 0], ["door", 2, 3]]), "the key is in the corner. the door is on the right."],
+      [example(["pit##.", "L..#..", "A.....", "N..#.."], [["door", 2, 3]]), "play plan. its n lands on the key, so you hold an n."],
+      [example(["pit##.", "l..#..", "aGING.", "n..#.."], [], "2,3"), "play aging. its n lands on the door and opens it."]) +
+    `<p>each key opens one door. you can pick up a key and use it in the same word. the keys you hold are at the top of the screen.</p><p>once you open a door to the next room, you can’t play in the room you left. take what you want first.</p>`) +
+  part("star", "star doors", `<p>two doors have a star. each opens a small side room and needs a key like any other door. you don’t have to open them to reach the boss. opening one doesn’t close the room you’re in, and the side room stays open.</p>`) +
+  part("chest", "chests", `<p>each chest has a letter in it. use that letter in a word to loot the chest.</p>` +
+    steps([example([".....", ".....", "sand."], [["chest", 1, 3, "e"]]), "the chest has an e in it."], [example(["...R.", "...e.", "sand."], [], "1,3"), "play r above it to make red. the chest is yours."])) +
+  part("gem", "gems", `<p>write a letter on a gem to steal it. each gem needs a different letter. if you repeat one, that gem scores nothing.</p>` +
+    steps([example(["cold", "U...", "T..."], [["gem", 2, 3]], "2,0"), "play cut. the first gem gets a t."],
+      [example(["cold", "u..O", "t..T"]), "dot puts a second t on a gem. no points."],
+      [example(["cold", "u..I", "t..G"], [], "2,3"), "dig puts a g there instead. that scores."])) +
+  part("dragon", "monsters", `<p>each word you play also hits the monsters. use its letters to cross off their names from left to right. each letter hits once, and you can use the letters in any order.</p>` +
+    steps([foes([1, 0, 1, 0, 1]), "doom hits three monsters before you start."], [foes([2, 0, 3, 0, 3]), "play grain. g hits the ogre, r and a hit the dragon, n and i kill the oni."]) +
+    `<p>if a letter could hit more than one monster, you choose. tap the monster you want. tap done to skip the rest.</p><p>only the main word hits, not its side words. you score a monster when its whole name is crossed off.</p>`) +
+  part("sword", "the boss", `<p>the boss is in the last room, with a t in its mouth. first write on both swords. then play a word through the t. you can’t write any other t in this room.</p>` +
+    steps([example(["cabin", ".....", ".....", ".....", "....."], [["sword", 4, 0], ["sword", 4, 4], ["boss", 2, 2]]), "the swords are in the corners."],
+      [example(["cabin", "H...U", "A...R", "S...S", "E...E"], [["boss", 2, 2]]), "play chase, then nurse. now you have both swords."],
+      [example(["cabin", "h...u", "aC.Or", "s...s", "e...e"], [["bossx", 2, 2]]), "play c and o to make actor. the boss is dead."]) +
+    `<p>killing the boss ends the game, so finish everything else first.</p>`) +
+  part("", "scoring", `<dl><span>8 chests</span><b>2 each</b><span>10 gems, all different letters</span><b>2 each</b><span>9 doors</span><b>2 each</b>${MONSTERS.map(([n, p]) => `<span>${n}</span><b>${p}</b>`).join("")}<span class="s">top score</span><b class="s">63</b></dl>`) +
+  part("", "good to know", `<p>the back arrow takes back your last word. use it as often as you like.</p><p>map shows the whole dungeon. you can also drag to move and pinch to zoom.</p><p>menu shows what you’ve found so far. your game saves by itself.</p>`);
+$("steps").innerHTML = howTo();
 function over() {
   const s = g(); show("over");
   $("rank").textContent = rank(s); $("bosses").textContent = s.won ? "the boss is dead." : "you left the dungeon.";
@@ -293,7 +345,7 @@ document.addEventListener("click", e => {
   if (go === "resume") return open();
   if (go === "home") return home();
   if (go === "close") return $("sheet").classList.remove("on");
-  if (go === "how") { from = scr; show("how"); $("how").querySelector(".btn").hidden = from === "game"; $("how").querySelector(".btn").style.display = from === "game" ? "none" : ""; return; }
+  if (go === "how") { from = scr; show("how"); $("steps").parentNode.scrollTop = 0; $("how").querySelector(".btn").hidden = from === "game"; $("how").querySelector(".btn").style.display = from === "game" ? "none" : ""; return; }
   if (go === "back") return from === "game" ? open() : home();
   if (go === "end") return sure("endyes");
   if (go === "endyes") return over();
