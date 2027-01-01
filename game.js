@@ -9,7 +9,7 @@ const put1 = (n, x, y, w, c = "") => `<use href="#i-${n}" x="${n1(x)}" y="${n1(y
 const caps = t => t.toUpperCase();
 
 // ---- state ----
-let words = null, hist = [], typed = "", sel = null, dir = 0, fight = null, shown = null, view = null, whole = false, scr = "home", from = "home", note = "", fresh = [], busy = 0;
+let words = null, hist = [], typed = "", sel = null, dir = 0, fight = null, shown = null, view = null, whole = false, scr = "home", from = "home", note = "", busy = 0;
 const g = () => hist.at(-1);
 const KEY = "word-dungeon";
 const pack = () => ({ v: 1, hist, typed, sel, dir, fight, scr });
@@ -36,6 +36,15 @@ const WHY = {
   none: "tap a square, then type", short: "too short", touch: "it has to touch your path", used: "you already used that word",
   sealed: "that room is sealed", key: "you need that letter as a key", t: "no other t in this room", swords: "get both swords first" };
 const TIP = { k: "key: write a letter to take it", d: "door: needs a matching key", "*": "star door: opens a side room", g: "gem: needs a new letter", s: "sword: write on it", c: "chest: use its letter in a word" };
+
+// ---- motion ----
+// the map is redrawn often, so each letter remembers when it started moving and picks up where it was
+const moving = new Map(), ghosts = []; let landed = false, lit = null, lastScore = null, lastKeys = null, lastDir = null;
+const move = (i, cls, delay = 0) => moving.set(i, { cls, t: performance.now() + delay });
+const motion = i => { const m = moving.get(i); if (!m) return ""; const d = m.t - performance.now(); if (d < -500) { moving.delete(i); return ""; } return `class="${m.cls}" style="animation-delay:${Math.round(d)}ms"`; };
+const rubOut = (i, ch, look) => { ghosts.push({ i, ch, look, t: performance.now() }); moving.delete(i); };
+const calm = () => { moving.clear(); ghosts.length = 0; lastScore = lastKeys = null; };
+const press = b => { b.classList.add("hit"); setTimeout(() => b.classList.remove("hit"), 110); };   // quick taps still show
 
 // ---- map drawing ----
 // everything that never changes is inked once per room: floor, hairline grid, walls, crosshatched rock
@@ -88,7 +97,7 @@ const ROOM = {};
     Object.assign(room, { floor, shade, hatch, specks, wall, grid });
   }
 }
-const baseMarkup = (live, plain) => Object.entries(ROOM).map(([k, m]) => { const on = live(m.squares[0]); return `<g class="${on ? "on" : "off"}">${on ? `<path d="${m.floor}" fill="#fff"/><path d="${m.shade}" fill="#111" opacity=".16"/>` : ""}${plain ? "" : `<path d="${m.hatch}" fill="none" stroke="currentColor" stroke-width="1.400" stroke-linecap="round"/><path d="${m.specks}" fill="none" stroke="currentColor" stroke-width="1"/>`}<path d="${m.grid}" fill="none" stroke="currentColor" stroke-width=".9" stroke-linecap="round" opacity="${on ? .55 : .8}"/><path d="${m.wall}" fill="currentColor"/></g>`; }).join("");
+const baseMarkup = (live, plain, wet = []) => Object.entries(ROOM).map(([k, m]) => { const on = live(m.squares[0]); return `<g class="${on ? "on" : "off"}${wet.includes(k) ? " wet" : ""}">${on ? `<path d="${m.floor}" fill="#fff"/><path d="${m.shade}" fill="#111" opacity=".16"/>` : ""}${plain ? "" : `<path d="${m.hatch}" fill="none" stroke="currentColor" stroke-width="1.400" stroke-linecap="round"/><path d="${m.specks}" fill="none" stroke="currentColor" stroke-width="1"/>`}<path d="${m.grid}" fill="none" stroke="currentColor" stroke-width=".9" stroke-linecap="round" opacity="${on ? .55 : .8}"/><path d="${m.wall}" fill="currentColor"/></g>`; }).join("");
 // letters and things standing on the map
 function topMarkup(s, live, put = {}) {
   let t = "";
@@ -96,7 +105,7 @@ function topMarkup(s, live, put = {}) {
     if (!isSquare(i)) continue;
     const [r, c] = rc(i), x = c * S, y = r * S, k = tile(i), on = live(i) || (k === "*" && s.room >= 4), got = s.path[i], ch = got || put[i], pr = s.printed[i], chest = "JEWLD".includes(k);
     if (k === "M" || k === "b" || k === "B") continue;
-    const red = got && s.scored[i], pend = !got && put[i], cls = `class="${on ? "on" : "off"}"`, late = fresh.indexOf(i);
+    const red = got && s.scored[i], pend = !got && put[i], cls = `class="${on ? "on" : "off"}"`;
     const word = (l, size, dy, fill) => `<text x="${x + S / 2}" y="${y + dy}" font-size="${l === "q" ? size * .8 : size}" text-anchor="middle" fill="${fill}">${caps(l)}</text>`;
     if (!ch) {
       if (chest) t += `<g ${cls}>${put1("chest", x - 1.500, y - 2, 43)}${word(pr, 21, 34.500, "currentColor")}</g>`;
@@ -104,7 +113,7 @@ function topMarkup(s, live, put = {}) {
       else if (k !== ".") t += `<g ${cls}>${put1({ k: "key", g: "gem", s: "sword" }[k], x + (k === "k" ? 7 : 3.500), y + (k === "k" ? 7 : 3.500), k === "k" ? 26 : 33)}</g>`;
       continue;
     }
-    t += `<g class="${late >= 0 ? "pop" : ""}" ${late >= 0 ? `style="animation-delay:${late * 45}ms"` : ""}>` + (pend || red ? `<path d="${inkBlock(x + 1.500, y + 1.500, S - 3, S - 3, i + 3, 1.100)}" fill="${pend ? "var(--ink)" : "var(--red)"}"/><path d="${flecks(x + 2, y + 2, S - 4, S - 4, 7, i + 9)}" fill="#fff"/>` : "") + word(ch, 31, 30.500, pend || red ? "#fff" : "var(--ink)") + `</g>`;
+    t += `<g${pend ? " data-p" : ""} ${motion(i)}>` + (pend || red ? `<path d="${inkBlock(x + 1.500, y + 1.500, S - 3, S - 3, i + 3, 1.100)}" fill="${pend ? "var(--ink)" : "var(--red)"}"/><path d="${flecks(x + 2, y + 2, S - 4, S - 4, 7, i + 9)}" fill="#fff"/>` : "") + word(ch, 31, 30.500, pend || red ? "#fff" : "var(--ink)") + `</g>`;
   }
   const z = .580, bx = 19 * S + 20 - 62 * z, by = 30 * S + 20 - 42 * z;
   return t + `<g class="${live(id(30, 17)) || s.won ? "on" : "off"}">${put1(s.won ? "bossx" : "boss", bx, by, n1(224 * z))}</g><text x="${19 * S + 20}" y="${30 * S + 28.500}" font-size="25" text-anchor="middle" fill="${s.won ? "var(--red)" : "#fff"}">T</text>`;
@@ -112,16 +121,24 @@ function topMarkup(s, live, put = {}) {
 let baseKey = "";
 function drawMap() {
   const s = g(), l = sel == null ? null : lay(), put = l ? Object.fromEntries(l.placed) : {}, k = s.room + ":" + s.star;
-  if (k !== baseKey) { baseKey = k; $("base").innerHTML = baseMarkup(live); }
+  if (k !== baseKey) {
+    const now = Object.keys(ROOM).filter(r => live(ROOM[r].squares[0]));
+    $("base").innerHTML = baseMarkup(live, false, lit ? now.filter(r => !lit.includes(r)) : []); baseKey = k; lit = now;
+  }
   let m = topMarkup(s, live, put);
   if (l && !fight) {
     const i = l.next ?? (typed ? null : sel);
     if (i != null) {
       const [r, c] = rc(i), x = c * S, y = r * S;
-      m += `<g class="cur" fill="var(--red)"><path d="${inkFrame(x + 2, y + 2, S - 4, S - 4, 4, i + 500, 1.800)}"/><path d="${dir ? `M${x + 11} ${y + S + 4}l9 1 9-.6-8.400 9.600z` : `M${x + S + 4} ${y + 11}l1 9-.6 9 9.600-8.400z`}"/></g>`;
+      m += `<g class="cur${landed ? " land" : ""}" fill="var(--red)"><path d="${inkFrame(x + 2, y + 2, S - 4, S - 4, 4, i + 500, 1.800)}"/><path d="${dir ? `M${x + 11} ${y + S + 4}l9 1 9-.6-8.400 9.600z` : `M${x + S + 4} ${y + 11}l1 9-.6 9 9.600-8.400z`}"/></g>`;
     }
   }
-  $("top").innerHTML = m; fresh = [];
+  const now = performance.now(); while (ghosts.length && now - ghosts[0].t > 400) ghosts.shift();
+  for (const { i, ch, look, t } of ghosts) {
+    const [r, c] = rc(i), x = c * S, y = r * S;
+    m += `<g class="rubbed" style="animation-delay:${Math.round(t - now)}ms">${look ? `<path d="${inkBlock(x + 1.5, y + 1.5, S - 3, S - 3, i + 3, 1.1)}" fill="${look}"/>` : ""}<text x="${x + S / 2}" y="${y + 30.5}" font-size="${ch === "q" ? 25 : 31}" text-anchor="middle" fill="${look ? "#fff" : "var(--ink)"}">${caps(ch)}</text></g>`;
+  }
+  $("top").innerHTML = m; landed = false;
 }
 
 // ---- camera ----
@@ -165,14 +182,16 @@ function follow() {
 function drawMons(can = [], ow = -1) {
   $("mons").innerHTML = MONSTERS.map(([n], m) => {
     const k = shown[m], d = k === n.length;
-    return `<button data-m="${m}" class="${d ? "dead" : ""} ${can.includes(m) ? "can" : ""} ${ow === m ? "ow" : ""}" ${can.includes(m) ? "" : "tabindex=-1"} aria-label="${n}, ${k} of ${n.length} letters hit">${pic(d ? n + "x" : n, 62)}<span>${[...caps(n)].map((c, i) => `<b class="${i < k ? "x" : i === k ? "n" : ""}">${c}</b>`).join("")}</span></button>`;
+    return `<button data-m="${m}" class="${d ? "dead" : ""} ${can.includes(m) ? "can" : ""} ${ow === m ? "ow" : ""}" ${can.includes(m) ? "" : "tabindex=-1"} aria-label="${n}, ${k} of ${n.length} letters hit">${pic(d ? n + "x" : n, 62)}<span>${[...caps(n)].map((c, i) => `<b class="${i < k ? (ow === m && i === k - 1 ? "x cut" : "x") : i === k ? "n" : ""}">${c}</b>`).join("")}</span></button>`;
   }).join("");
 }
 function drawTop() {
   const s = g();
-  $("keys").innerHTML = s.keys.map(k => `<span>${pic("key", 30)}${caps(k)}</span>`).join("");
+  $("keys").innerHTML = s.keys.map((k, i) => `<span${lastKeys != null && i >= lastKeys ? ` class="stamp"` : ""}>${pic("key", 30)}${caps(k)}</span>`).join("");
   $("keys").className = s.keys.length > 2 ? "many" : "";
   const p = score({ ...s, mon: shown }); $("score").textContent = p || "";
+  if (lastScore != null && p > lastScore) { const e = $("score"); e.classList.remove("up"); void e.offsetWidth; e.classList.add("up"); }
+  lastScore = p; lastKeys = s.keys.length;
 }
 function tryNow() { return sel == null || !typed ? { err: "none" } : lay().n < typed.length ? { err: "sealed" } : tryWord(g(), lay().placed, dir, words || new Set()); }
 function drawLine() {
@@ -184,7 +203,7 @@ function drawLine() {
   else if (!note) text = g().won ? "" : WHY.none;
   say.className = cls; say.textContent = cls.startsWith("w") ? caps(text) : text;
   $("enter").className = "big" + (t?.next ? " go" : "");
-  $("undo").disabled = hist.length < 2; $("turn").innerHTML = pic(dir ? "down" : "across", 30);
+  $("undo").disabled = hist.length < 2; if (dir !== lastDir) { $("turn").innerHTML = pic(dir ? "down" : "across", 30); $("turn").className = lastDir == null ? "" : dir ? "cw" : "ccw"; lastDir = dir; }
 }
 function draw() { drawMap(); drawLine(); save(); }
 function drawAll() {
@@ -201,7 +220,7 @@ function pick(i) {
   if (fight || busy) return;
   note = "";
   if (i === sel) return turn();
-  sel = i; const a = reach(i, 0), b = reach(i, 1);
+  sel = i; landed = true; const a = reach(i, 0), b = reach(i, 1);
   if (!typed && !a !== !b) dir = a ? 0 : 1;
   draw();
 }
@@ -210,26 +229,27 @@ function type(ch) {
   if (fight || busy) return;
   note = "";
   if (sel == null) { note = WHY.none; return drawLine(); }
-  typed += ch;
+  const had = lay().placed.length; typed += ch;
   if (lay().n < typed.length) { typed = typed.slice(0, -1); note = "no room there"; }
+  else { const p = lay().placed; if (p.length > had) move(p.at(-1)[0], "stamp"); }
   draw(); follow();
 }
-function rub() { if (!typed || fight) return; typed = typed.slice(0, -1); note = ""; draw(); follow(); }
+function rub() { if (!typed || fight) return; const was = lay().placed; typed = typed.slice(0, -1); for (const [i, ch] of was.slice(lay().placed.length)) rubOut(i, ch, "var(--ink)"); note = ""; draw(); follow(); }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function enter() {
   if (fight || busy) return;
   if (!words) { note = "loading the dictionary"; return drawLine(); }
   const t = tryNow();
-  if (t.err) { note = t.err === "word" ? `“${t.word}” isn’t a word` : t.err === "used" ? `“${t.word}” is used up` : WHY[t.err]; $("say").className = ""; void $("say").offsetWidth; return drawLine(); }
+  if (t.err) { note = t.err === "word" ? `“${t.word}” isn’t a word` : t.err === "used" ? `“${t.word}” is used up` : WHY[t.err]; $("say").className = ""; void $("say").offsetWidth; for (const e of $("top").querySelectorAll("[data-p]")) { e.removeAttribute("class"); void e.getBoundingClientRect(); e.removeAttribute("style"); e.setAttribute("class", "no"); } return drawLine(); }
   busy = 1;
   const n = t.next, moved = n.room !== g().room, star = n.star.length !== g().star.length, last = lay().placed.at(-1)[0];
-  fresh = lay().placed.map(p => p[0]);
+  lay().placed.forEach(([i], k) => move(i, "pop", k * 45));
   const hits = onlyWay(n.mon, t.word); let mon = n.mon;
   if (hits) { let left = t.word; for (const m of hits) [mon, left] = hit(mon, left, m); }
   shown = n.mon; hist.push({ ...n, mon }); typed = ""; sel = null; note = "";
   fight = hits ? null : { mon: n.mon, left: t.word, word: t.word };
-  drawAll();
-  if (moved || star) { whole = false; fly(target(), 700); drawAll(); }
+  if (moved || star) whole = false;
+  drawAll(); if (moved || star) fly(target(), 700);
   if (hits) for (const m of hits) { await wait(170); if (!busy) return; shown = shown.map((v, k) => k === m ? v + 1 : v); drawMons([], m); drawTop(); }
   busy = 0;
   if (hits && g().won) return finish();
@@ -238,7 +258,7 @@ async function enter() {
 function strike(m) {
   if (!fight || !hittable(fight.mon, fight.left).includes(m)) return;
   [fight.mon, fight.left] = hit(fight.mon, fight.left, m); shown = fight.mon;
-  if (!hittable(fight.mon, fight.left).length) return stop();
+  if (!hittable(fight.mon, fight.left).length) { stop(); return drawMons([], m); }
   drawAll(); drawMons(hittable(fight.mon, fight.left), m);
 }
 function stop() {
@@ -248,7 +268,9 @@ function stop() {
 }
 function undo() {
   if (hist.length < 2) return;
-  busy = 0; const rm = g().room; hist.pop(); fight = null; typed = ""; note = ""; sel = null; shown = g().mon; drawAll();
+  busy = 0; const rm = g().room, was = hist.pop();
+  for (const [i, ch] of Object.entries(was.path)) if (!g().path[i] && !g().printed[i]) rubOut(+i, ch, was.scored[i] ? "var(--red)" : "");
+  fight = null; typed = ""; note = ""; sel = null; shown = g().mon; drawAll();
   if (rm !== g().room) fly(target());
 }
 async function finish() { busy = 1; await wait(1100); busy = 0; over(); }
@@ -256,7 +278,7 @@ async function finish() { busy = 1; await wait(1100); busy = 0; over(); }
 // ---- screens ----
 function show(id) { scr = id; for (const e of document.querySelectorAll(".scr")) e.classList.toggle("on", e.id === id); $("sheet").classList.remove("on"); }
 function begin() { hist = [newGame()]; typed = ""; note = ""; sel = null; fight = null; whole = false; shown = g().mon; dir = 0; open(); }
-function open() { show("game"); busy = 0; shown = fight ? fight.mon : g().mon; drawAll(); setView(target()); }
+function open() { show("game"); busy = 0; calm(); lit = null; baseKey = ""; shown = fight ? fight.mon : g().mon; drawAll(); setView(target()); }
 function home() {
   show("home"); from = "home"; const saved = hist.length > 0;
   $("art").innerHTML = pic("title", "100%"); $("go").textContent = saved ? "continue" : "play"; $("go").dataset.go = saved ? "resume" : "play"; $("fresh").style.visibility = saved ? "" : "hidden";
@@ -327,7 +349,7 @@ function over() {
   const s = g(); show("over");
   $("rank").textContent = rank(s); $("bosses").textContent = s.won ? "the boss is dead." : "you left the dungeon.";
   const n = Object.keys(s.gems).length;
-  $("tot").innerHTML = [["chests", s.chests * 2], ["gems", n * 2], ["doors", s.doors * 2], ["monsters", score(s) - 2 * (s.chests + n + s.doors)]].map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join("") + `<span class="s">score</span><b class="s">${score(s)}</b>`;
+  $("tot").innerHTML = [["chests", s.chests * 2], ["gems", n * 2], ["doors", s.doors * 2], ["monsters", score(s) - 2 * (s.chests + n + s.doors)]].map(([a, b], i) => `<span style="--i:${i}">${a}</span><b style="--i:${i}">${b}</b>`).join("") + `<span class="s" style="--i:4">score</span><b class="s" style="--i:4">${score(s)}</b>`;
   $("pic").innerHTML = `<svg viewBox="-4 -4 ${W * S + 8} ${H * S + 8}">${baseMarkup(() => false, true)}${topMarkup(s, () => false)}</svg>`;
   hist = []; typed = ""; sel = null; save();
 }
@@ -354,7 +376,7 @@ document.addEventListener("click", e => {
 // ---- controls ----
 $("undo").innerHTML = pic("undo", 30);
 $("kb").innerHTML = ["qwertyuiop", "asdfghjkl", "zxcvbnm"].map((r, i) => `<div>${i === 2 ? `<button class="big" id="enter">enter</button>` : ""}${[...r].map(c => `<button data-k="${c}">${caps(c)}</button>`).join("")}${i === 2 ? `<button class="big" id="rub" aria-label="delete">${pic("rub", 32)}</button>` : ""}</div>`).join("");
-$("kb").addEventListener("pointerdown", e => { const b = e.target.closest("button"); if (!b) return; e.preventDefault(); if (b.dataset.k) type(b.dataset.k); else if (b.id === "rub") rub(); });
+$("kb").addEventListener("pointerdown", e => { const b = e.target.closest("button"); if (!b) return; e.preventDefault(); press(b); if (b.dataset.k) type(b.dataset.k); else if (b.id === "rub") rub(); });
 $("kb").addEventListener("click", e => { if (e.target.closest("#enter")) enter(); else if (!e.detail) { const b = e.target.closest("button"); b?.dataset.k ? type(b.dataset.k) : b?.id === "rub" && rub(); } });
 $("undo").onclick = undo; $("turn").onclick = turn; $("menu").onclick = menu; $("stop").onclick = stop;
 $("all").onclick = () => { whole = !whole; $("all").textContent = whole ? "room" : "map"; fly(target()); };
